@@ -16,6 +16,8 @@
  *
  */
 
+// Must stay first: installs the localStorage hook before the app reads the Tag Library.
+import './services/tag-library-sync.js';
 import { createRoot } from 'react-dom/client';
 // import Root from './containers/Root';
 import './app.global.css';
