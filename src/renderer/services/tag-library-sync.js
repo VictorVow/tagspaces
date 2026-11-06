@@ -4,9 +4,10 @@
 // on web, and the same file is imported by the desktop fork
 // (src/renderer/services/tag-library-sync.js). Change both together.
 //
-// Syncs at startup and when the window regains focus. A remote change reloads the
-// app, because it holds the library in memory; that's also what stops a window
-// left open for days from overwriting newer changes with its old copy.
+// Syncs at startup and when the window regains focus. A change from elsewhere is
+// broadcast to the app, which holds the library in memory; that's also what stops
+// a window left open for days from overwriting newer changes with its old copy.
+// (location.reload() is no option: the desktop app blocks renderer navigations.)
 // shortcut: last write wins if two windows edit between focus changes, add a
 // three-way merge if that ever loses edits.
 (function () {
@@ -90,17 +91,19 @@
           })
           .then(function (ai) {
             ai = ai || local.find(isAi);
-            var changedHere = str(next) !== str(mine);
-            // A new AI group alone doesn't reload: the tagger changes it hourly, and
-            // the app picks it up on its next start.
-            if (changedHere || str(ai) !== str(local.find(isAi))) {
+            var changed =
+              str(next) !== str(mine) || str(ai) !== str(local.find(isAi));
+            if (changed) {
               setItem.call(localStorage, KEY, str(next.concat(ai ? [ai] : [])));
+              // The app's own channel for "re-read the library". Its handler ignores
+              // only its own uuid, so any other uuid refreshes the panel in place.
+              new BroadcastChannel('tag-library-sync').postMessage({
+                uuid: 'tag-library-sync-script',
+                type: 'tagLibraryChanged',
+              });
             }
             setItem.call(localStorage, SYNCED, '1');
-            var pushed = str(next) === str(remote) ? null : push();
-            return Promise.resolve(pushed).then(function () {
-              if (changedHere) location.reload();
-            });
+            if (str(next) !== str(remote)) return push();
           });
       })
       .catch(function (e) {
