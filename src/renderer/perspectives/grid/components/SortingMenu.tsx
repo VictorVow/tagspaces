@@ -106,6 +106,18 @@ function SortingMenu(props: Props) {
           <ListItemText primary={t('core:fileFirstTag')} />
         </MenuItem>
         <MenuItem
+          data-tid="gridPerspectiveSortByRating"
+          onClick={() => {
+            handleSortBy('byRating');
+          }}
+        >
+          <ListItemIcon sx={{ minWidth: '25px' }}>
+            {sortBy === 'byRating' &&
+              (orderBy ? <ArrowDownIcon /> : <ArrowUpIcon />)}
+          </ListItemIcon>
+          <ListItemText primary={t('core:sortByRating')} />
+        </MenuItem>
+        <MenuItem
           data-tid="gridPerspectiveSortByExt"
           onClick={() => {
             handleSortBy('byExtension');

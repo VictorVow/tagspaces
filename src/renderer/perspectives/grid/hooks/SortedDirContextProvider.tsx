@@ -22,7 +22,7 @@ import { defaultSettings } from '-/perspectives/grid';
 import { foldersFirst } from '-/perspectives/grid/hooks/foldersFirst';
 import { getSearchFilter } from '-/reducers/app';
 import { TS } from '-/tagspaces.namespace';
-import { sortByCriteria } from '@tagspaces/tagspaces-common/misc';
+import sortEntries from '-/utils/sortEntries';
 import React, { createContext, useEffect, useMemo, useState } from 'react';
 import { useSelector } from 'react-redux';
 
@@ -103,8 +103,8 @@ export const SortedDirContextProvider = ({
     if (searchFilter) {
       const needle = searchFilter.toLowerCase();
       return foldersFirst(
-        sortByCriteria(currentDirectoryEntries, sortBy, orderBy).filter(
-          (entry) => entry.name.toLowerCase().includes(needle),
+        sortEntries(currentDirectoryEntries, sortBy, orderBy).filter((entry) =>
+          entry.name.toLowerCase().includes(needle),
         ),
       );
     }
@@ -117,9 +117,7 @@ export const SortedDirContextProvider = ({
       }
     }
     // not in search mode
-    return foldersFirst(
-      sortByCriteria(currentDirectoryEntries, sortBy, orderBy),
-    );
+    return foldersFirst(sortEntries(currentDirectoryEntries, sortBy, orderBy));
   }, [currentDirectoryEntries, searchFilter, sortBy, orderBy]);
 
   const context = useMemo(() => {
