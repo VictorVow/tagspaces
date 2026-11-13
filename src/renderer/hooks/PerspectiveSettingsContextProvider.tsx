@@ -240,18 +240,20 @@ export const PerspectiveSettingsContextProvider = ({
         });
     } else {
       if (
-        Pro &&
         directoryMeta &&
         directoryMeta.perspectiveSettings &&
         directoryMeta.perspectiveSettings[currentPerspective]
       ) {
-        // clean custom settings for currentPerspective
+        // clean custom settings for currentPerspective. Needed for non-Pro
+        // too: stale perspectiveSettings in tsm.json shadow the localStorage
+        // defaults saved below, so without cleanup a "Set as default" would
+        // never take effect on this folder after restart.
         setPerspectiveSettings(
           currentDirectoryPath,
           currentPerspective,
           undefined,
         )
-          .then((updatedFsEntryMeta: TS.FileSystemEntryMeta) =>
+          .then((updatedFsEntryMeta: TS.FileSystemEntryMeta) => {
             saveCurrentLocationMetaData(
               currentDirectoryPath,
               updatedFsEntryMeta,
@@ -262,8 +264,9 @@ export const PerspectiveSettingsContextProvider = ({
                   ': ' +
                   err,
               );
-            }),
-          )
+            });
+            setDirectoryMeta(updatedFsEntryMeta);
+          })
           .catch((err) => {
             console.log(
               'setPerspectiveSettings cleanup failed for ' +
