@@ -27,7 +27,6 @@ import TsDialogTitle from '-/components/dialogs/components/TsDialogTitle';
 import TsSwitch from '-/components/TsSwitch';
 import { usePerspectiveSettingsContext } from '-/hooks/usePerspectiveSettingsContext';
 import { useSortedDirContext } from '-/perspectives/grid/hooks/useSortedDirContext';
-import { Pro } from '-/pro';
 import useFirstRender from '-/utils/useFirstRender';
 import ThumbnailCoverIcon from '@mui/icons-material/PhotoSizeSelectActual';
 import ThumbnailContainIcon from '@mui/icons-material/PhotoSizeSelectLarge';
@@ -416,21 +415,19 @@ function GridSettingsDialog(props: Props) {
           >
             {t('core:defaultSettings')}
           </TsButton>
-          {Pro && (
-            <TsButton
-              data-tid="directorySettings"
-              onClick={() => {
-                saveSettings(false);
-                onClose();
-              }}
-              sx={{
-                marginTop: AppConfig.defaultSpaceBetweenButtons,
-                marginLeft: AppConfig.defaultSpaceBetweenButtons,
-              }}
-            >
-              {t('core:directorySettings')}
-            </TsButton>
-          )}
+          <TsButton
+            data-tid="directorySettings"
+            onClick={() => {
+              saveSettings(false);
+              onClose();
+            }}
+            sx={{
+              marginTop: AppConfig.defaultSpaceBetweenButtons,
+              marginLeft: AppConfig.defaultSpaceBetweenButtons,
+            }}
+          >
+            {t('core:directorySettings')}
+          </TsButton>
         </span>
       </TsDialogActions>
     </Dialog>

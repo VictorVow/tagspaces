@@ -20,7 +20,6 @@ import { useCurrentLocationContext } from '-/hooks/useCurrentLocationContext';
 import { useDirectoryContentContext } from '-/hooks/useDirectoryContentContext';
 import { useEditedEntryMetaContext } from '-/hooks/useEditedEntryMetaContext';
 import { useIOActionsContext } from '-/hooks/useIOActionsContext';
-import { Pro } from '-/pro';
 import { mergeFsEntryMeta } from '-/services/utils-io';
 import { TS } from '-/tagspaces.namespace';
 import useFirstRender from '-/utils/useFirstRender';
@@ -145,7 +144,6 @@ export const PerspectiveSettingsContextProvider = ({
     const defaultSettings = getDefaultPerspectiveSettings(persp);
     let s: TS.FolderSettings = defaultSettings;
     if (
-      Pro &&
       directoryMeta &&
       directoryMeta.perspectiveSettings &&
       directoryMeta.perspectiveSettings[persp]
@@ -210,7 +208,7 @@ export const PerspectiveSettingsContextProvider = ({
       return;
     }
     const { settingsKey, ...cleanSettings } = settings.current;
-    if (Pro && !isDefaultSetting) {
+    if (!isDefaultSetting) {
       setPerspectiveSettings(
         currentDirectoryPath,
         currentPerspective,
