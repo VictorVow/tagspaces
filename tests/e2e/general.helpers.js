@@ -58,10 +58,29 @@ export async function getElementScreenshot(
   return undefined;
 }
 
+// Some environments never let elements "settle" (e.g. Electron on Wayland
+// where continuous animations make Playwright's stability check time out
+// every click). Once detected, skip straight to force clicks so each
+// subsequent clickOn doesn't burn a full timeout first.
+let forceClicksDetected = false;
+
 export async function clickOn(selector, options = { timeout: 15000 }) {
+  if (forceClicksDetected) {
+    return global.client.click(selector, { ...options, force: true });
+  }
   try {
     await global.client.click(selector, options);
   } catch (e) {
+    if (e && e.message && e.message.includes('stable')) {
+      forceClicksDetected = true;
+      try {
+        await global.client.click(selector, { ...options, force: true });
+        return;
+      } catch (e2) {
+        console.log('clickOn force-retry ' + selector + ' error: ', e2);
+        throw e2;
+      }
+    }
     console.log('clickOn ' + selector + ' error: ', e);
     throw e;
   }

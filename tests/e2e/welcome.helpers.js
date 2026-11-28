@@ -23,18 +23,35 @@ export async function closeWelcomePlaywright() {
   // license-accept handler. Dismiss them in that order. Each step is best-
   // effort — if the user already accepted the license in a prior test in
   // the same worker, the wait will timeout harmlessly.
+  //
+  // The license dialog can mount a few seconds AFTER app-ready on slower
+  // machines, so a single 3s probe can miss it and leave it covering the
+  // whole window (every subsequent click times out "waiting for element to
+  // be stable"). Retry the accept until the dialog is gone or 10s pass.
   let licenseFound = false;
-  try {
-    const license = await global.client.waitForSelector(
-      '[data-tid=agreeLicenseDialog]',
-      { timeout: 3000, state: 'visible' },
-    );
-    if (license) {
-      await license.click();
-      licenseFound = true;
+  const deadline = Date.now() + 10000;
+  while (Date.now() < deadline) {
+    try {
+      const license = await global.client.waitForSelector(
+        '[data-tid=agreeLicenseDialog]',
+        { timeout: 1000, state: 'visible' },
+      );
+      if (license) {
+        await license.click();
+        licenseFound = true;
+        // confirm the dialog actually unmounted; loop again if it's still up
+        await global.client
+          .waitForSelector('[data-tid=agreeLicenseDialog]', {
+            timeout: 2000,
+            state: 'detached',
+          })
+          .catch(() => {});
+      } else {
+        break;
+      }
+    } catch (e) {
+      break; // license dialog not present — nothing to accept
     }
-  } catch (e) {
-    // license dialog not present — nothing to accept
   }
   // Onboarding only chains in if the license was just accepted. Skip the
   // wait otherwise to avoid penalising tests where neither dialog is up.

@@ -249,7 +249,7 @@ export async function startTestingApp(
       ],
       bypassCSP: true,
       env: {
-        // ...process.env,     // Preserve existing environment variables
+        ...process.env, // Playwright REPLACES the env when `env` is given — without this the child gets no DISPLAY/WAYLAND_DISPLAY/HOME and Electron fails "Missing X server".
         ELECTRON_ENABLE_LOGGING: true,
         ELECTRON_ENABLE_STACK_DUMPING: true,
         // NODE_ENV: 'test'

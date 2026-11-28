@@ -49,6 +49,12 @@ import {
   runConcurrent,
 } from '-/services/utils-io';
 import {
+  buildTransferJobs,
+  isCrossLocationTransfer,
+  runTransferJobs,
+  TransferEntry,
+} from '-/services/cross-location-io';
+import {
   ClipOptions,
   htmlToCleanHtml,
   htmlToMarkdown,
@@ -601,6 +607,139 @@ export const IOActionsContextProvider = ({
       });
   }
 
+  /**
+   * Cross-location copy/move involving a cloud location (S3↔local,
+   * S3↔S3 across buckets): neither side's single-location IO primitive can
+   * touch the other's filesystem, so entries are read through the source
+   * location and written through the target location (download-then-upload
+   * in the renderer). Move = copy, then delete the fully-transferred roots.
+   */
+  async function transferAcrossLocations(
+    entries: TransferEntry[],
+    targetPath: string,
+    locationID: string,
+    onProgress,
+    mode: 'copy' | 'move',
+  ): Promise<boolean> {
+    const dstLoc = findLocation(locationID);
+    const srcLoc = currentLocation;
+    if (!dstLoc || !srcLoc) {
+      showNotification(t('core:copyingFilesFailed'), 'error', true);
+      return false;
+    }
+    try {
+      const { jobs, emptyDirs } = await buildTransferJobs(
+        srcLoc,
+        dstLoc,
+        entries,
+        targetPath,
+        mode,
+      );
+      const result = await runTransferJobs(
+        srcLoc,
+        dstLoc,
+        entries,
+        jobs,
+        emptyDirs,
+        onProgress,
+      );
+
+      // Reflect the new entries. For cross-location targets the add actions
+      // are normally no-ops (target dir can't be the open directory), but
+      // keep them for correctness.
+      setReflectActions(
+        ...result.transferredRoots.map((entry) => ({
+          action: 'add' as const,
+          entry: dstLoc.toFsEntry(
+            normalizePath(targetPath) +
+              dstLoc.getDirSeparator() +
+              (entry.isFile
+                ? extractFileName(entry.path, srcLoc.getDirSeparator())
+                : extractDirectoryName(entry.path, srcLoc.getDirSeparator())),
+            entry.isFile,
+          ),
+        })),
+      );
+
+      if (mode === 'move' && result.transferredRoots.length > 0) {
+        // Delete only what fully transferred: source root entries plus the
+        // sidecars/revision dirs that made it across. Sidecars inside a
+        // deleted dir root go with it — filter the redundant deletes out.
+        const delDirs = result.transferredRoots
+          .filter((e) => !e.isFile)
+          .map((e) => normalizePath(e.path));
+        const delEntries = [
+          ...result.transferredRoots,
+          ...result.transferredSidecars.filter(
+            (s) => !delDirs.some((d) => normalizePath(s.path).startsWith(d)),
+          ),
+        ].map((e) => srcLoc.toFsEntry(e.path, e.isFile));
+        deleteEntriesPromise(...delEntries).catch((err) =>
+          console.log('Cross-location move source cleanup failed:', err),
+        );
+        setSelectedEntries([]);
+      }
+
+      if (result.failedPaths.length > 0) {
+        showNotification(
+          t(
+            mode === 'move'
+              ? 'core:movingFilesFailed'
+              : 'core:copyingFilesFailed',
+          ) +
+            ' (' +
+            result.failedPaths.length +
+            '/' +
+            result.total +
+            ')',
+          'error',
+          true,
+        );
+        return false;
+      }
+      showNotification(
+        t(
+          mode === 'move'
+            ? 'core:filesMovedSuccessful'
+            : 'core:filesCopiedSuccessful',
+        ),
+      );
+      return true;
+    } catch (err) {
+      console.log('Cross-location ' + mode + ' failed', err);
+      showNotification(
+        t(
+          mode === 'move'
+            ? 'core:movingFilesFailed'
+            : 'core:copyingFilesFailed',
+        ),
+        'error',
+        true,
+      );
+      return false;
+    }
+  }
+
+  /**
+   * Fetch meta ids for files being moved — needed to relocate their
+   * revisions backup dirs cross-location (same inputs moveFiles uses).
+   */
+  async function withFileIds(
+    paths: Array<string>,
+    location,
+  ): Promise<TransferEntry[]> {
+    return Promise.all(
+      paths.map(async (path) => {
+        try {
+          const meta = await location.loadFileMetaDataPromise(path);
+          return { path, isFile: true, fileId: meta?.id };
+        } catch {
+          return { path, isFile: true };
+        }
+      }),
+    );
+  }
+
   // Conservative cap: each dir IO job is a recursive walk (fs.copy on local,
   // per-key fanout on S3). 2 keeps disk/network from thrashing while still
   // overlapping a small dir behind a large one. Renderer doesn't accumulate
@@ -718,6 +857,15 @@ export const IOActionsContextProvider = ({
     locationID: string,
     onProgress = undefined,
   ): Promise<boolean> {
+    if (isCrossLocationTransfer(currentLocation, findLocation(locationID))) {
+      return transferAcrossLocations(
+        dirPaths.map((d) => ({ path: d.path, isFile: false })),
+        targetPath,
+        locationID,
+        onProgress,
+        'move',
+      );
+    }
     return runDirIOJobs(dirPaths, targetPath, locationID, onProgress, 'move');
   }
 
@@ -729,6 +877,17 @@ export const IOActionsContextProvider = ({
     reflect = true,
     force = false,
   ): Promise<boolean> {
+    if (isCrossLocationTransfer(currentLocation, findLocation(locationID))) {
+      return withFileIds(paths, currentLocation).then((entries) =>
+        transferAcrossLocations(
+          entries,
+          targetPath,
+          locationID,
+          onProgress,
+          'move',
+        ),
+      );
+    }
     const location = findLocation(locationID);
     const moveJobs = paths.map((path) => [
       path,
@@ -869,6 +1028,15 @@ export const IOActionsContextProvider = ({
     locationID: string,
     onProgress = undefined,
   ): Promise<boolean> {
+    if (isCrossLocationTransfer(currentLocation, findLocation(locationID))) {
+      return transferAcrossLocations(
+        dirPaths.map((d) => ({ path: d.path, isFile: false })),
+        targetPath,
+        locationID,
+        onProgress,
+        'copy',
+      );
+    }
     return runDirIOJobs(dirPaths, targetPath, locationID, onProgress, 'copy');
   }
 
@@ -878,6 +1046,15 @@ export const IOActionsContextProvider = ({
     locationID: string,
     onProgress,
   ): Promise<boolean> {
+    if (isCrossLocationTransfer(currentLocation, findLocation(locationID))) {
+      return transferAcrossLocations(
+        paths.map((p) => ({ path: p, isFile: true })),
+        targetPath,
+        locationID,
+        onProgress,
+        'copy',
+      );
+    }
     return copyFilesWithProgress(paths, targetPath, locationID, onProgress)
       .then(async (success) => {
         if (success) {

@@ -28,6 +28,7 @@ import {
   actions as SettingsActions,
   getLastMoveCopyMode,
 } from '-/reducers/settings';
+import { isCrossLocationTransfer } from '-/services/cross-location-io';
 import {
   executePromisesInBatches,
   getDirProperties,
@@ -102,22 +103,6 @@ function MoveCopyFilesDialog(props: Props) {
   // Kept as `currentLocation` for the existing dir-size effect below — same behavior.
   const currentLocation = sourceLocation;
 
-  // WebDAV is deprecated and not considered; only S3 counts as cloud here.
-  const isCloudLoc = (
-    loc?: { haveObjectStoreSupport: () => boolean } | undefined,
-  ) => !!loc && loc.haveObjectStoreSupport();
-  const sourceIsCloud = isCloudLoc(sourceLocation);
-  const disabledLocationIds = useMemo(() => {
-    if (sourceIsCloud) {
-      // When source is cloud, lock the picker to the source location.
-      return locations
-        .filter((l) => l.uuid !== sourceLocation?.uuid)
-        .map((l) => l.uuid);
-    }
-    // When source is local, all cloud locations are disabled (cross-location to cloud unsupported).
-    return locations.filter((l) => isCloudLoc(l)).map((l) => l.uuid);
-  }, [locations, sourceIsCloud, sourceLocation?.uuid]);
-
   // Phase 7 will use `searchQuery` to hide the Recent destinations row while typing.
   // eslint-disable-next-line @typescript-eslint/no-unused-vars
   const [searchQuery, setSearchQuery] = useState('');
@@ -132,16 +117,12 @@ function MoveCopyFilesDialog(props: Props) {
   }
 
   // Filter recents to those that match a currently-known location (so deleted
-  // locations don't show stale chips). v1 also gates on the source location to
-  // sidestep cross-location issues — recents from other locations are hidden.
+  // locations don't show stale chips).
   const visibleRecents = useMemo(() => {
-    if (!sourceLocation) return [];
-    return recents.filter(
-      (r) =>
-        r.locationId === sourceLocation.uuid &&
-        !!locations.find((l) => l.uuid === r.locationId),
+    return recents.filter((r) =>
+      locations.some((l) => l.uuid === r.locationId),
     );
-  }, [recents, locations, sourceLocation?.uuid]);
+  }, [recents, locations]);
 
   async function handleClickRecent(recent: {
     path: string;
@@ -190,6 +171,8 @@ function MoveCopyFilesDialog(props: Props) {
     selectedDirs.length > 0 ||
     selectedFiles.length > 1 ||
     selectedFileBytes > PROGRESS_DIALOG_BYTE_THRESHOLD;
+
+  const isCrossLoc = isCrossLocationTransfer(sourceLocation, targetLocation);
 
   // Android can't move directories; if the selection includes dirs, force copy mode.
   const moveDisallowed = AppConfig.isAndroid && selectedDirs.length > 0;
@@ -271,9 +254,14 @@ function MoveCopyFilesDialog(props: Props) {
     // The dialog also auto-opens on a 0→N progress transition (see
     // FileUploadDialogContextProvider), so suppress onProgress when we
     // decided NOT to surface the dialog — keeps both surfaces in sync.
-    const progressCb =
-      !skipTargetPicker && shouldShowProgress ? onUploadProgress : undefined;
-    if (!skipTargetPicker && shouldShowProgress) {
+    const progressCb = !skipTargetPicker
+      ? isCrossLoc
+        ? makeDelayedProgress('copyEntriesTitle')
+        : shouldShowProgress
+          ? onUploadProgress
+          : undefined
+      : undefined;
+    if (!skipTargetPicker && shouldShowProgress && !isCrossLoc) {
       dispatch(AppActions.resetProgress());
       openFileUploadDialog(targetDir, 'copyEntriesTitle');
     }
@@ -311,11 +299,54 @@ function MoveCopyFilesDialog(props: Props) {
     dispatch(AppActions.onUploadProgress(progress, abort, fileName));
   };
 
+  /**
+   * Cross-location only: buffer progress for DELAY ms and surface it only if
+   * the transfer is still running then — a fast S3<->local op shouldn't flash
+   * a dialog. FileUploadDialogContextProvider auto-opens on the 0→N progress
+   * transition, so delayed dispatch is enough.
+   */
+  const PROGRESS_DELAY_MS = 5000;
+  function makeDelayedProgress(title: string) {
+    let shown = false;
+    const pending: Array<{ progress: any; abort: any; fileName: any }> = [];
+    const fire = () => {
+      shown = true;
+      dispatch(AppActions.resetProgress());
+      openFileUploadDialog(targetDir, title);
+      if (pending.length === 0) {
+        // No progress yet — emit a 0% row so the dialog isn't empty.
+        onUploadProgress(
+          { loaded: 0, total: 0, key: 'xloc-batch' },
+          () => {},
+          undefined,
+        );
+      } else {
+        for (const p of pending) {
+          onUploadProgress(p.progress, p.abort, p.fileName);
+        }
+      }
+      pending.length = 0;
+    };
+    const timer = setTimeout(fire, PROGRESS_DELAY_MS);
+    return (progress: any, abort: any, fileName: any) => {
+      if (shown) {
+        onUploadProgress(progress, abort, fileName);
+      } else {
+        pending.push({ progress, abort, fileName });
+      }
+    };
+  }
+
   function handleMove() {
     // See handleCopy for the gating rationale.
-    const progressCb =
-      !skipTargetPicker && shouldShowProgress ? onUploadProgress : undefined;
-    if (!skipTargetPicker && shouldShowProgress) {
+    const progressCb = !skipTargetPicker
+      ? isCrossLoc
+        ? makeDelayedProgress('moveEntriesTitle')
+        : shouldShowProgress
+          ? onUploadProgress
+          : undefined
+      : undefined;
+    if (!skipTargetPicker && shouldShowProgress && !isCrossLoc) {
       dispatch(AppActions.resetProgress());
       openFileUploadDialog(targetDir, 'moveEntriesTitle');
     }
@@ -360,13 +391,15 @@ function MoveCopyFilesDialog(props: Props) {
         handleMove();
       }
     };
-    handleEntryExist(currentEntries, targetPath).then((exist) => {
-      if (exist) {
-        openEntryExistDialog(exist, commit);
-      } else {
-        commit();
-      }
-    });
+    handleEntryExist(currentEntries, targetPath, targetLocation?.uuid).then(
+      (exist) => {
+        if (exist) {
+          openEntryExistDialog(exist, commit);
+        } else {
+          commit();
+        }
+      },
+    );
   }
 
   const theme = useTheme();
@@ -490,8 +523,6 @@ function MoveCopyFilesDialog(props: Props) {
               path={targetPath || targetLocation.path || ''}
               onPathChange={setTargetPath}
               onAddLocation={openCreateEditLocationDialog}
-              disabledLocationIds={disabledLocationIds}
-              locationDisabledTooltip={t('core:cloudCrossLocationNotSupported')}
               filter="folders"
               onCreateFolder={(parent) =>
                 openCreateDirectoryDialog(parent, () => {
