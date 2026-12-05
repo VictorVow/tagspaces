@@ -534,7 +534,7 @@ function MoveCopyFilesDialog(props: Props) {
                 })
               }
               onQueryChange={setSearchQuery}
-              listHeight={smallScreen ? '50vh' : 240}
+              listHeight={smallScreen ? '50vh' : '45vh'}
               refreshKey={dirVersion}
             />
             {showInlineError && validityMessageKey && (
