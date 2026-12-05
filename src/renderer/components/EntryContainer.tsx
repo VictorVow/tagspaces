@@ -275,6 +275,12 @@ function EntryContainer() {
       case 'playbackEnded':
         openNextFileAction();
         break;
+      case 'openNextFile':
+        openNextFileAction();
+        break;
+      case 'openPrevFile':
+        openPrevFileAction();
+        break;
       // 'openLinkExternally' is handled by the global window-message
       // listener in MainPage.tsx, which routes through openLink() for all
       // extension iframes. Do NOT handle it here — that would double-fire
