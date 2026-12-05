@@ -281,6 +281,14 @@ function EntryContainer() {
       case 'openPrevFile':
         openPrevFileAction();
         break;
+      case 'toggleFullscreen':
+        // Extensions can't use the Fullscreen API themselves (sandboxed
+        // file:// iframe → fullscreenEnabled is false), so e.g. the media
+        // player's fullscreen button delegates here. Fullscreening the
+        // viewer container is also the better behaviour — it maximizes the
+        // pane instead of only filling the iframe.
+        toggleFullScreen(fileViewerContainer.current);
+        break;
       // 'openLinkExternally' is handled by the global window-message
       // listener in MainPage.tsx, which routes through openLink() for all
       // extension iframes. Do NOT handle it here — that would double-fire
