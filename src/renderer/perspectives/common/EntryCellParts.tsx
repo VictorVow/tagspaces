@@ -33,11 +33,14 @@ import TagsOverflowChip from '-/components/TagsOverflowChip';
 import TagsPreview from '-/components/TagsPreview';
 import TsTooltip from '-/components/TsTooltip';
 import { useEditedEntryMetaContext } from '-/hooks/useEditedEntryMetaContext';
+import { useEditedTagLibraryContext } from '-/hooks/useEditedTagLibraryContext';
 import { useSelectedEntriesContext } from '-/hooks/useSelectedEntriesContext';
 import { useTaggingActionsContext } from '-/hooks/useTaggingActionsContext';
+import { Pro } from '-/pro';
 import { useCellVisibility } from '-/perspectives/grid/hooks/CellVisibilityContext';
 import { getTagDelimiter, isReorderTags } from '-/reducers/settings';
 import i18n from '-/services/i18n';
+import { sortTagsByLibraryOrder } from '-/services/taglibrary-utils';
 import { getDescriptionPreview } from '-/services/utils-io';
 import { TS } from '-/tagspaces.namespace';
 import { CommonLocation } from '-/utils/CommonLocation';
@@ -51,6 +54,7 @@ import {
 } from '@tagspaces/tagspaces-common/paths';
 import React, {
   useCallback,
+  useContext,
   useEffect,
   useMemo,
   useRef,
@@ -184,8 +188,8 @@ export function useEntryThumbnail(
 
 /**
  * Merges sidecar tags with tags embedded in the file name (sidecar wins on
- * duplicate titles) and splits them at `maxVisibleTags` into the inline chips
- * and the "+N" overflow.
+ * duplicate titles), orders them by tag-library group order, and splits them
+ * at `maxVisibleTags` into the inline chips and the "+N" overflow.
  */
 export function useEntryTags(
   fsEntry: TS.FileSystemEntry,
@@ -193,6 +197,16 @@ export function useEntryTags(
   maxVisibleTags: number | undefined,
 ) {
   const tagDelimiter: string = useSelector(getTagDelimiter);
+  const { tagGroups } = useEditedTagLibraryContext();
+  const workSpacesContext = Pro?.contextProviders?.WorkSpacesContext
+    ? useContext<TS.WorkSpacesContextData>(
+        Pro.contextProviders.WorkSpacesContext,
+      )
+    : undefined;
+  const currentWorkSpace =
+    workSpacesContext && workSpacesContext.getCurrentWorkSpace
+      ? workSpacesContext.getCurrentWorkSpace()
+      : undefined;
   const sidecarTags: TS.Tag[] = fsEntry.meta?.tags ?? EMPTY_TAGS;
 
   // Prefer the value pre-parsed at load time by DirectoryContentContextProvider;
@@ -215,10 +229,15 @@ export function useEntryTags(
 
   return useMemo(() => {
     const sidecarTitles = new Set(sidecarTags.map((t) => t.title));
-    const entryTags = [
+    const merged = [
       ...sidecarTags,
       ...fileNameTags.filter((t) => !sidecarTitles.has(t.title)),
     ];
+    const entryTags = sortTagsByLibraryOrder(
+      merged,
+      tagGroups ?? undefined,
+      currentWorkSpace,
+    );
     const cap =
       typeof maxVisibleTags === 'number' && maxVisibleTags > 0
         ? maxVisibleTags
@@ -229,7 +248,7 @@ export function useEntryTags(
       visibleTags: overflow ? entryTags.slice(0, cap) : entryTags,
       overflowTags: overflow ? entryTags.slice(cap) : undefined,
     };
-  }, [sidecarTags, fileNameTags, maxVisibleTags]);
+  }, [sidecarTags, fileNameTags, maxVisibleTags, tagGroups, currentWorkSpace]);
 }
 
 export function useDescriptionPreview(

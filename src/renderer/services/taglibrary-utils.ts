@@ -37,6 +37,58 @@ export function setTagLibrary(tagGroups: TS.TagGroup[]) {
 }
 
 /**
+ * Title → index map of tags in library order: group order first, then child
+ * order within each group. Used to order entry tags the way the library
+ * presents them. Mirrors getAllTags' workspace filtering and library
+ * fallback, but does NOT sort alphabetically — that would defeat the purpose.
+ */
+export function getLibraryOrderMap(
+  tagGroups?: TS.TagGroup[],
+  currentWorkSpace?: TS.WorkSpace,
+): Map<string, number> {
+  const groups = tagGroups ?? getTagLibrary();
+  let groupsToUse = groups;
+  if (currentWorkSpace) {
+    const wsGroups = groups.filter(
+      (t) => t.workSpaceId === currentWorkSpace.uuid,
+    );
+    groupsToUse = wsGroups.length > 0 ? wsGroups : getTagLibrary();
+  }
+  const order = new Map<string, number>();
+  let index = 0;
+  for (const group of groupsToUse) {
+    for (const tag of group.children ?? []) {
+      if (!order.has(tag.title)) {
+        order.set(tag.title, index);
+      }
+      index += 1;
+    }
+  }
+  return order;
+}
+
+/**
+ * Sort tags by library order (see getLibraryOrderMap); tags not in the
+ * library keep their relative order at the end. Accepts TS.Tag or bare
+ * title strings.
+ */
+export function sortTagsByLibraryOrder<T extends TS.Tag | string>(
+  tags: T[],
+  tagGroups?: TS.TagGroup[],
+  currentWorkSpace?: TS.WorkSpace,
+): T[] {
+  const order = getLibraryOrderMap(tagGroups, currentWorkSpace);
+  const notInLibrary = order.size;
+  return [...tags].sort((a, b) => {
+    const aKey = typeof a === 'string' ? a : a.title;
+    const bKey = typeof b === 'string' ? b : b.title;
+    return (
+      (order.get(aKey) ?? notInLibrary) - (order.get(bKey) ?? notInLibrary)
+    );
+  });
+}
+
+/**
  * @param tagGroups
  * @param currentWorkSpace
  * @param fallbackToLibrary explicit option so caller knows the behavior

@@ -29,7 +29,10 @@ import {
   isDesktopMode,
   useOnlyTagsFromTagLibrary,
 } from '-/reducers/settings';
-import { getAllTags } from '-/services/taglibrary-utils';
+import {
+  getAllTags,
+  sortTagsByLibraryOrder,
+} from '-/services/taglibrary-utils';
 import { tagsValidation } from '-/services/utils-io';
 import { TS } from '-/tagspaces.namespace';
 import { Box, InputAdornment } from '@mui/material';
@@ -171,6 +174,13 @@ function TagsSelect(props: Props) {
     return newTags;
   }
 
+  // Order tags by their position in the tag library groups (group order,
+  // then child order within the group); tags not in any group (e.g.
+  // collected/AI tags) keep their relative order at the end.
+  function sortByLibraryOrder(values: Array<TS.Tag | string>): Array<TS.Tag | string> {
+    return sortTagsByLibraryOrder(values, tagGroups, currentWorkSpace);
+  }
+
   function handleInputChange(event: any, value: string, reason: string) {
     tagsError.current = false;
     if (reason === 'input' && !isUseOnlyTagsFromTagLibrary) {
@@ -219,7 +229,7 @@ function TagsSelect(props: Props) {
         onChange={handleTagChange}
         onInputChange={handleInputChange}
         renderValue={(values) =>
-          (values as Array<TS.Tag | string>).flatMap((value, index) => {
+          sortByLibraryOrder(values as Array<TS.Tag | string>).flatMap((value, index) => {
             // freeSolo + autoSelect can briefly surface the raw typed string
             // here before onChange (createOption) replaces it with a Tag.
             // Guard against rendering TagContainer with a string `tag`.
@@ -255,7 +265,10 @@ function TagsSelect(props: Props) {
             ) {
               event.preventDefault();
               event.stopPropagation();
-              handleRemoveTag(event, [tags[tags.length - 1]]);
+              const lastTag = sortByLibraryOrder(tags).at(-1);
+              if (lastTag && typeof lastTag !== 'string') {
+                handleRemoveTag(event, [lastTag]);
+              }
               return;
             }
             if (existingOnKeyDown) {
