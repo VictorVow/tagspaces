@@ -240,6 +240,62 @@ function FileView(props: Props) {
     return suspendContainingBlocks(fileViewerContainer.current?.parentElement);
   }, [cssFullscreen]);
 
+  // Hot-swap: when the opened entry changes but the viewer extension stays
+  // the same, post the new file URL into the live iframe instead of
+  // navigating it. Extensions that handle `setSrc` (media-player) then swap
+  // their content in place — the document survives, so an open
+  // picture-in-picture window (which Chromium cannot reopen without a user
+  // gesture after a navigation) keeps running across playlist advancement.
+  // Extensions that don't implement `setSrc` are unaffected in practice only
+  // if they never change the displayed file — which would be a regression for
+  // them, so the swap is restricted to extensions known to implement it.
+  const HOTSWAP_EXTENSIONS = ['@tagspaces/extensions/media-player'];
+  const liveRef = useRef<{
+    path?: string;
+    extensionId?: string;
+    url: string;
+  }>({ url: '' });
+  let effectiveURL = fileOpenerURL;
+  if (openedEntry && openedEntry.path) {
+    const extensionId = isEditMode
+      ? openedEntry.editingExtensionId
+      : openedEntry.viewingExtensionId;
+    const pathChanged =
+      liveRef.current.path !== undefined &&
+      liveRef.current.path !== openedEntry.path;
+    const sameExtension =
+      extensionId !== undefined && extensionId === liveRef.current.extensionId;
+    const hotSwappable =
+      liveRef.current.path !== undefined &&
+      sameExtension &&
+      HOTSWAP_EXTENSIONS.includes(extensionId);
+    if (hotSwappable) {
+      // Once the extension document is alive, keep the iframe src frozen for
+      // as long as playback stays within the same extension. Otherwise any
+      // URL change that is NOT a file change — async thumbPath/meta updates
+      // alter the thumb param, theme changes alter the color params — would
+      // navigate the iframe, destroy the video element and kill PiP.
+      // shortcut: explicit reload of a file whose on-disk content changed
+      // won't reach the player while frozen; close and reopen instead.
+      // Upgrade path: post a reload message into the extension.
+      effectiveURL = liveRef.current.url;
+    }
+    if (pathChanged && hotSwappable) {
+      // Freeze the iframe src at the last committed URL; the new file URL is
+      // delivered via postMessage below instead.
+      effectiveURL = liveRef.current.url;
+      fileViewer.current?.contentWindow?.postMessage(
+        { action: 'setSrc', url: fileOpenerURL },
+        '*',
+      );
+    }
+    liveRef.current = {
+      path: openedEntry.path,
+      extensionId,
+      url: effectiveURL,
+    };
+  }
+
   return (
     <Box
       ref={fileViewerContainer}
@@ -297,7 +353,7 @@ function FileView(props: Props) {
         }}
         allow="clipboard-write *; fullscreen 'src'; camera 'none'; microphone 'none'; geolocation 'none'; payment 'none'"
         referrerPolicy="no-referrer"
-        src={fileOpenerURL}
+        src={effectiveURL}
         sandbox="allow-same-origin allow-scripts allow-modals allow-downloads"
         id={'FileViewer' + eventID.current}
       />
