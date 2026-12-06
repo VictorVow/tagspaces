@@ -263,8 +263,17 @@ function FileView(props: Props) {
     const pathChanged =
       liveRef.current.path !== undefined &&
       liveRef.current.path !== openedEntry.path;
+    // liveRef carries no extensionId on the first render (it is only
+    // committed below, at the end of that same render). Treat that initial
+    // undefined as a match — otherwise sameExtension compares undefined ===
+    // 'media-player' on the second render, hotSwappable is never true, and
+    // every meta/lmdt update of the opened file navigates the iframe,
+    // destroying playback state (e.g. adding a sidecar tag restarted the
+    // video from zero).
     const sameExtension =
-      extensionId !== undefined && extensionId === liveRef.current.extensionId;
+      extensionId !== undefined &&
+      (liveRef.current.extensionId === undefined ||
+        extensionId === liveRef.current.extensionId);
     const hotSwappable =
       liveRef.current.path !== undefined &&
       sameExtension &&
