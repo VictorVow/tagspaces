@@ -20,6 +20,10 @@ import { useCurrentLocationContext } from '-/hooks/useCurrentLocationContext';
 import { useDirectoryContentContext } from '-/hooks/useDirectoryContentContext';
 import { useEditedEntryMetaContext } from '-/hooks/useEditedEntryMetaContext';
 import { useIOActionsContext } from '-/hooks/useIOActionsContext';
+import {
+  diffPerspectiveSettings,
+  resolvePerspectiveSettings,
+} from '-/services/perspectiveSettings';
 import { mergeFsEntryMeta } from '-/services/utils-io';
 import { TS } from '-/tagspaces.namespace';
 import useFirstRender from '-/utils/useFirstRender';
@@ -142,28 +146,17 @@ export const PerspectiveSettingsContextProvider = ({
     directoryMeta: TS.FileSystemEntryMeta,
   ): TS.FolderSettings {
     const defaultSettings = getDefaultPerspectiveSettings(persp);
-    let s: TS.FolderSettings = defaultSettings;
-    if (
-      directoryMeta &&
-      directoryMeta.perspectiveSettings &&
-      directoryMeta.perspectiveSettings[persp]
-    ) {
-      const proSettings: TS.FolderSettings =
-        directoryMeta.perspectiveSettings[persp];
-      if (proSettings) {
-        s = { ...s, ...proSettings };
-      }
-    } else if (defaultSettings.settingsKey) {
-      // loading settings for not Pro
-      const localStorageSettings: TS.FolderSettings = JSON.parse(
+    let localStorageSettings: TS.FolderSettings | undefined;
+    if (defaultSettings.settingsKey) {
+      localStorageSettings = JSON.parse(
         localStorage.getItem(defaultSettings.settingsKey),
       );
-      if (localStorageSettings) {
-        s = { ...s, ...localStorageSettings };
-      }
     }
-
-    return s;
+    return resolvePerspectiveSettings(
+      defaultSettings,
+      localStorageSettings,
+      directoryMeta?.perspectiveSettings?.[persp],
+    );
   }
 
   function setSettings(newSettings) {
@@ -209,10 +202,26 @@ export const PerspectiveSettingsContextProvider = ({
     }
     const { settingsKey, ...cleanSettings } = settings.current;
     if (!isDefaultSetting) {
+      // Store only the keys that differ from the resolved defaults
+      // (hardcoded + user "set as default" in localStorage). A full snapshot
+      // would pin every setting at today's value, so a later "set as default"
+      // would never reach this folder — the exact bug behind the pinned
+      // maxVisibleTags. Legacy full snapshots already on disk keep working
+      // because reads merge them over the defaults.
+      const diffBase: TS.FolderSettings = {
+        ...getDefaultPerspectiveSettings(currentPerspective),
+      };
+      const localDefaults: TS.FolderSettings = diffBase.settingsKey
+        ? JSON.parse(localStorage.getItem(diffBase.settingsKey))
+        : undefined;
+      const folderOnlySettings = diffPerspectiveSettings(
+        resolvePerspectiveSettings(diffBase, localDefaults, undefined),
+        cleanSettings,
+      );
       setPerspectiveSettings(
         currentDirectoryPath,
         currentPerspective,
-        cleanSettings,
+        folderOnlySettings,
       )
         .then((updatedFsEntryMeta: TS.FileSystemEntryMeta) => {
           saveCurrentLocationMetaData(
