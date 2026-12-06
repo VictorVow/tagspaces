@@ -249,7 +249,11 @@ export const CurrentLocationContextProvider = ({
     forceUpdate();
   }, [locations]);
 
-  // Open default location if configured
+  // Open default location if configured. The startup URL is read once at
+  // mount: deep links (tslid/tsdpath/tsepath/cmdopen) must suppress the
+  // default-location opening even when they are consumed later than the
+  // first directory listing, which rewrites the query string (updateHistory).
+  const startupHref = useRef<string>(window.location.href);
   useEffect(() => {
     if (
       !currentLocationId.current &&
@@ -257,10 +261,10 @@ export const CurrentLocationContextProvider = ({
       defaultLocationId.length > 0
     ) {
       const shouldOpenDefault =
-        !getURLParameter('tslid') &&
-        !getURLParameter('tsdpath') &&
-        !getURLParameter('tsepath') &&
-        !getURLParameter('cmdopen');
+        !getURLParameter('tslid', startupHref.current) &&
+        !getURLParameter('tsdpath', startupHref.current) &&
+        !getURLParameter('tsepath', startupHref.current) &&
+        !getURLParameter('cmdopen', startupHref.current);
       if (shouldOpenDefault) {
         openLocationById(defaultLocationId);
       }

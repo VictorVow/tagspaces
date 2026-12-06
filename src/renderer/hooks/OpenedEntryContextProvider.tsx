@@ -200,19 +200,29 @@ export const OpenedEntryContextProvider = ({
   const [ignored, forceUpdate] = useReducer((x: number) => x + 1, 0, undefined);
   const currentLocation = findLocation();
 
+  // Snapshot the startup URL on first render: the initial directory listing
+  // of the (default) location calls updateHistory(), which replaces the query
+  // string within the openLink timeout below — reading window.location.href
+  // later would silently retarget the deep link to the default location.
+  const initialHref = useRef<string>(window.location.href);
+
   /**
    * Handle openLink from initApp
    */
   useEffect(() => {
     if (firstRender && currentEntry.current === undefined) {
-      const lid = getURLParameter('tslid');
-      const dPath = getURLParameter('tsdpath');
-      const ePath = getURLParameter('tsepath');
-      const cmdOpen = getURLParameter('cmdopen');
+      const lid = getURLParameter('tslid', initialHref.current);
+      const dPath = getURLParameter('tsdpath', initialHref.current);
+      const ePath = getURLParameter('tsepath', initialHref.current);
+      const cmdOpen = getURLParameter('cmdopen', initialHref.current);
       if (lid || dPath || ePath) {
+        // shortcut: the original 1s delay was reduced to a macrotask hop —
+        // PersistGate already guarantees redux is hydrated before these
+        // effects run. Revisit to a longer wait only if a startup consumer
+        // turns out to depend on the full first paint.
         setTimeout(() => {
-          openLink(window.location.href);
-        }, 1000);
+          openLink(initialHref.current);
+        }, 50);
       } else if (cmdOpen) {
         setTimeout(() => {
           // Re-encode: cmdOpen is an already-decoded absolute path and may
@@ -221,7 +231,7 @@ export const OpenedEntryContextProvider = ({
           openLink('ts://?cmdopen=' + encodeURIComponent(cmdOpen), {
             fullWidth: true,
           });
-        }, 1000);
+        }, 50);
       }
     }
   }, []);

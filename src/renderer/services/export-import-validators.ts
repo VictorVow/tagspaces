@@ -138,10 +138,10 @@ export function locationsHaveCredentials(
       l &&
       Boolean(
         l.secretAccessKey ||
-          l.accessKeyId ||
-          l.sessionToken ||
-          l.encryptionKey ||
-          l.password,
+        l.accessKeyId ||
+        l.sessionToken ||
+        l.encryptionKey ||
+        l.password,
       ),
   );
 }

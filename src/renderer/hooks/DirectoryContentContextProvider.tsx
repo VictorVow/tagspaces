@@ -50,7 +50,11 @@ import {
 } from '-/services/utils-io';
 import { TS } from '-/tagspaces.namespace';
 import { CommonLocation } from '-/utils/CommonLocation';
-import { arrayBufferToDataURL, updateHistory } from '-/utils/dom';
+import {
+  arrayBufferToDataURL,
+  getURLParameter,
+  updateHistory,
+} from '-/utils/dom';
 import { isOfflineError } from '-/utils/OfflineError';
 import {
   makeCancelable,
@@ -331,6 +335,22 @@ export const DirectoryContentContextProvider = ({
     }
   }, []);
 
+  // Snapshot the startup URL once: when the app boots from a deep link
+  // (tslid/tsdpath/tsepath/cmdopen), the initial currentLocation is the
+  // *default* one and openLink navigates to the real target a moment later.
+  // Loading the default location's root in between flashes wrong content
+  // (and wastes IO), so the first auto-load is skipped in that case.
+  const startupHref = useRef<string>(window.location.href);
+  const initialDirLoadDone = useRef<boolean>(false);
+  const hasStartupDeepLink = useRef<boolean>(
+    !!(
+      getURLParameter('tslid', startupHref.current) ||
+      getURLParameter('tsdpath', startupHref.current) ||
+      getURLParameter('tsepath', startupHref.current) ||
+      getURLParameter('cmdopen', startupHref.current)
+    ),
+  );
+
   useEffect(() => {
     if (!currentLocation) {
       currentLocationPath.current = '';
@@ -338,6 +358,17 @@ export const DirectoryContentContextProvider = ({
       exitSearchMode();
       return;
     }
+    // Deep-link startup: openLink drives navigation, not this effect — it
+    // would only flash the wrong directory for a moment before openLink's
+    // openDirectory resolves. Note: cannot use useFirstRender here — its
+    // effect is registered before this one, so firstRender is already false
+    // when this effect first runs.
+    if (!initialDirLoadDone.current && hasStartupDeepLink.current) {
+      initialDirLoadDone.current = true;
+      return;
+    }
+    initialDirLoadDone.current = true;
+    if (skipInitialDirList) return;
     // Latest-wins guard: if the user switches locations before this load
     // settles, drop the stale resolution so a slow S3/WebDAV response can't
     // overwrite the newly-active location's state. The AbortController in
@@ -347,7 +378,6 @@ export const DirectoryContentContextProvider = ({
     getLocationPath(currentLocation).then((locationPath) => {
       if (cancelled) return;
       currentLocationPath.current = locationPath;
-      if (skipInitialDirList) return;
       openDirectory(locationPath)
         .then((success) => {
           if (cancelled) return success;
