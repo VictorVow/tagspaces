@@ -22,6 +22,7 @@ import { useEditedEntryMetaContext } from '-/hooks/useEditedEntryMetaContext';
 import { useIOActionsContext } from '-/hooks/useIOActionsContext';
 import {
   diffPerspectiveSettings,
+  getFolderOverrides,
   resolvePerspectiveSettings,
 } from '-/services/perspectiveSettings';
 import { mergeFsEntryMeta } from '-/services/utils-io';
@@ -155,7 +156,10 @@ export const PerspectiveSettingsContextProvider = ({
     return resolvePerspectiveSettings(
       defaultSettings,
       localStorageSettings,
-      directoryMeta?.perspectiveSettings?.[persp],
+      getFolderOverrides(
+        defaultSettings,
+        directoryMeta?.perspectiveSettings?.[persp],
+      ),
     );
   }
 
@@ -165,10 +169,9 @@ export const PerspectiveSettingsContextProvider = ({
   }
 
   function haveLocalSetting() {
-    return (
-      directoryMeta &&
-      directoryMeta.perspectiveSettings &&
-      directoryMeta.perspectiveSettings[currentPerspective]
+    return !!getFolderOverrides(
+      getDefaultPerspectiveSettings(currentPerspective),
+      directoryMeta?.perspectiveSettings?.[currentPerspective],
     );
   }
 
@@ -206,8 +209,7 @@ export const PerspectiveSettingsContextProvider = ({
       // (hardcoded + user "set as default" in localStorage). A full snapshot
       // would pin every setting at today's value, so a later "set as default"
       // would never reach this folder — the exact bug behind the pinned
-      // maxVisibleTags. Legacy full snapshots already on disk keep working
-      // because reads merge them over the defaults.
+      // maxVisibleTags.
       const diffBase: TS.FolderSettings = {
         ...getDefaultPerspectiveSettings(currentPerspective),
       };

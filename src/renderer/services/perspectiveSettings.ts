@@ -53,7 +53,8 @@ export function diffPerspectiveSettings(
 ): TS.FolderSettings {
   const diff: TS.FolderSettings = {};
   for (const key of Object.keys(settings)) {
-    if (key === 'settingsKey') continue;
+    // testID was part of the hardcoded defaults in older versions
+    if (key === 'settingsKey' || key === 'testID') continue;
     if (settings[key] !== undefined && settings[key] !== defaults[key]) {
       diff[key] = settings[key];
     }
@@ -61,3 +62,21 @@ export function diffPerspectiveSettings(
   return diff;
 }
 
+/**
+ * The folder's own overrides, as chosen by the user. Earlier versions wrote the
+ * complete hardcoded defaults into tsm.json the first time a folder without
+ * metadata was opened. Those are not a user choice and must not shadow the
+ * global default. They are recognizable by `settingsKey`, which current versions
+ * strip when the user saves. Old Pro versions did not, so values that differ
+ * from the hardcoded defaults are kept.
+ */
+export function getFolderOverrides(
+  defaultSettings: TS.FolderSettings,
+  folderSettings: TS.FolderSettings | undefined | null,
+): TS.FolderSettings | undefined {
+  if (!folderSettings) return undefined;
+  const overrides = folderSettings.settingsKey
+    ? diffPerspectiveSettings(defaultSettings, folderSettings)
+    : folderSettings;
+  return Object.keys(overrides).length > 0 ? overrides : undefined;
+}

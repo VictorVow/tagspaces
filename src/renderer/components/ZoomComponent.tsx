@@ -56,7 +56,9 @@ export default function ZoomComponent(props: Props) {
   function changeEntrySize(size) {
     setSettings({ entrySize: size });
     if (!preview) {
-      saveSettings(); //isDefaultSetting);
+      // Always for this folder: saving as default would write all current
+      // settings, so zooming could overwrite the user's global defaults.
+      saveSettings(false);
     }
     forceUpdate();
   }

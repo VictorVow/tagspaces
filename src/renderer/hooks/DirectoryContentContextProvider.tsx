@@ -685,14 +685,11 @@ export const DirectoryContentContextProvider = ({
     }
   }
 
+  // No perspectiveSettings here: this gets written to tsm.json on the first
+  // visit of a folder, where they would count as the folder's own settings and
+  // shadow the user's global default.
   function getDefaultDirMeta(): TS.FileSystemEntryMeta {
-    const settings: TS.PerspectiveSettings = {
-      [defaultPerspective]: getDefaultPerspectiveSettings(defaultPerspective),
-    };
-    return {
-      id: getUuid(),
-      perspectiveSettings: settings,
-    };
+    return { id: getUuid() };
   }
 
   function getDefaultPerspectiveSettings(perspective: string) {

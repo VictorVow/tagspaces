@@ -1,6 +1,7 @@
 import { describe, expect, test } from '@playwright/test';
 import {
   diffPerspectiveSettings,
+  getFolderOverrides,
   resolvePerspectiveSettings,
 } from '../../src/renderer/services/perspectiveSettings';
 
@@ -63,5 +64,52 @@ describe('diffPerspectiveSettings', () => {
       { maxVisibleTags: 4, sortBy: 'byName' },
     );
     expect(diff).toEqual({});
+  });
+});
+
+describe('getFolderOverrides', () => {
+  const hardcoded = {
+    settingsKey: 'tsPerspectiveGrid',
+    maxVisibleTags: 4,
+    sortBy: 'byName',
+  };
+
+  test('defaults written on first visit do not shadow the global default', () => {
+    // Regression: opening a folder without tsm.json stored the hardcoded
+    // defaults as its custom settings, pinning maxVisibleTags at 4.
+    const overrides = getFolderOverrides(hardcoded, { ...hardcoded });
+    expect(overrides).toBeUndefined();
+    const s = resolvePerspectiveSettings(
+      hardcoded,
+      { maxVisibleTags: 2 },
+      overrides,
+    );
+    expect(s.maxVisibleTags).toBe(2);
+  });
+
+  test('ignores the testID key in defaults written by old versions', () => {
+    expect(
+      getFolderOverrides(hardcoded, {
+        ...hardcoded,
+        testID: 'gridPerspectiveContainer',
+      }),
+    ).toBeUndefined();
+  });
+
+  test('keeps values that differ in a snapshot with settingsKey', () => {
+    expect(
+      getFolderOverrides(hardcoded, { ...hardcoded, sortBy: 'bySize' }),
+    ).toEqual({ sortBy: 'bySize' });
+  });
+
+  test('user-saved settings are kept even when equal to the defaults', () => {
+    expect(getFolderOverrides(hardcoded, { maxVisibleTags: 4 })).toEqual({
+      maxVisibleTags: 4,
+    });
+  });
+
+  test('undefined when the folder has no settings', () => {
+    expect(getFolderOverrides(hardcoded, undefined)).toBeUndefined();
+    expect(getFolderOverrides(hardcoded, {})).toBeUndefined();
   });
 });
